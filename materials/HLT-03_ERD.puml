@@ -1,0 +1,141 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName Arial
+skinparam monochrome true
+hide methods
+hide stereotypes
+entity "Organization" as Organization {
+  id uuid PK
+  kind varchar(16)
+  name varchar(200)
+}
+entity "Account" as Account {
+  id uuid PK
+  org_id uuid FK NULL
+  external_subject varchar(128) UQ
+  role varchar(16)
+  active boolean
+}
+entity "Patient" as Patient {
+  id uuid PK, FK -> Account.id
+  client_id varchar(128) UQ
+}
+entity "PatientIdentity" as PatientIdentity {
+  lab_id uuid PK, FK -> Organization.id
+  external_patient_id varchar(128) PK
+  patient_id uuid FK -> Patient.id
+  verified_at timestamptz
+}
+entity "Result" as Result {
+  id uuid PK
+  lab_id uuid FK -> Organization.id
+  external_result_id varchar(128)
+  patient_id uuid FK NULL -> Patient.id
+  match_status varchar(16)
+  created_at timestamptz
+  UQ (lab_id, external_result_id)
+}
+entity "ResultVersion" as ResultVersion {
+  id uuid PK
+  result_id uuid FK -> Result.id
+  version_no integer
+  source_version varchar(64)
+  message_id varchar(128)
+  kind varchar(16)
+  object_key varchar(512) UQ
+  size_bytes integer
+  sha256 char(64)
+  state varchar(16)
+  received_at timestamptz
+  published_at timestamptz NULL
+  UQ (result_id, version_no)
+  UQ (result_id, source_version)
+  UQ (result_id, message_id)
+}
+entity "PublicationHold" as PublicationHold {
+  id uuid PK
+  version_id uuid FK -> ResultVersion.id
+  doctor_id uuid FK -> Account.id
+  reason varchar(500)
+  created_at timestamptz
+  released_at timestamptz NULL
+  released_by uuid FK NULL -> Account.id
+}
+entity "ExceptionPolicy" as ExceptionPolicy {
+  id uuid PK
+  case_type varchar(32) UQ
+  owner_org_id uuid FK -> Organization.id
+  sla_work_minutes integer
+  calendar_code varchar(64)
+  escalation_to uuid FK -> Account.id
+}
+entity "ReviewCase" as ReviewCase {
+  id uuid PK
+  result_id uuid FK -> Result.id
+  version_id uuid FK NULL -> ResultVersion.id
+  policy_id uuid FK -> ExceptionPolicy.id
+  operator_id uuid FK NULL -> Account.id
+  status varchar(16)
+  opened_at timestamptz
+  due_at timestamptz
+  resolved_at timestamptz NULL
+  resolution varchar(500) NULL
+}
+entity "AccessGrant" as AccessGrant {
+  id uuid PK
+  patient_id uuid FK -> Patient.id
+  recipient_id uuid FK -> Account.id
+  version_id uuid FK -> ResultVersion.id
+  granted_at timestamptz
+  expires_at timestamptz NULL
+  revoked_at timestamptz NULL
+}
+entity "AuditEvent" as AuditEvent {
+  id uuid PK
+  actor_id uuid FK NULL -> Account.id
+  version_id uuid FK NULL -> ResultVersion.id
+  grant_id uuid FK NULL -> AccessGrant.id
+  case_id uuid FK NULL -> ReviewCase.id
+  action varchar(32)
+  outcome varchar(16)
+  happened_at timestamptz
+  correlation_id uuid
+}
+entity "Job" as Job {
+  id uuid PK
+  version_id uuid FK -> ResultVersion.id
+  recipient_id uuid FK NULL -> Account.id
+  job_type varchar(16)
+  state varchar(16)
+  attempt integer
+  next_attempt_at timestamptz
+  locked_at timestamptz NULL
+  dedup_key varchar(200) UQ
+  last_error varchar(300) NULL
+}
+Organization |o--o{ Account : org_id
+Account ||--o| Patient : id
+Organization ||--o{ PatientIdentity : lab_id
+Patient ||--o{ PatientIdentity : patient_id
+Organization ||--o{ Result : lab_id
+Patient |o--o{ Result : patient_id
+Result ||--|{ ResultVersion : result_id
+ResultVersion ||--o{ PublicationHold : version_id
+Account ||--o{ PublicationHold : doctor_id
+Account |o--o{ PublicationHold : released_by
+Organization ||--o{ ExceptionPolicy : owner_org_id
+Account ||--o{ ExceptionPolicy : escalation_to
+Result ||--o{ ReviewCase : result_id
+ResultVersion |o--o{ ReviewCase : version_id
+ExceptionPolicy ||--o{ ReviewCase : policy_id
+Account |o--o{ ReviewCase : operator_id
+Patient ||--o{ AccessGrant : patient_id
+Account ||--o{ AccessGrant : recipient_id
+ResultVersion ||--o{ AccessGrant : version_id
+Account |o--o{ AuditEvent : actor_id
+ResultVersion |o--o{ AuditEvent : version_id
+AccessGrant |o--o{ AuditEvent : grant_id
+ReviewCase |o--o{ AuditEvent : case_id
+ResultVersion ||--o{ Job : version_id
+Account |o--o{ Job : recipient_id
+@enduml
