@@ -1,0 +1,58 @@
+@startuml receipt
+skinparam defaultFontName Arial
+skinparam defaultFontSize 20
+skinparam maxMessageSize 220
+skinparam monochrome true
+hide footbox
+participant "Лаборатория" as L
+participant "Backend" as B
+database "БД" as D
+collections "PDF" as F
+participant "Веб-портал" as W
+L -> B: sync I1: PDF, patient_ref, result_id,\nsource_version, message_id
+B -> F: sync I5: сохранить PDF
+F --> B: object_key, hash
+B -> D: sync I4: Result, ResultVersion(PENDING),\nJob(INGEST), COMMIT
+B --> L: 202 Accepted, receipt_id
+B -> D: async I6: взять Job,\nсопоставить PatientIdentity
+alt Пациент определён неоднозначно
+  B -> D: ReviewCase(OPEN), без публикации
+  W -> B: manual / sync I2: оператор\nподтвердил пациента, case_id, reason
+  B -> D: patient_id, решение и аудит
+else Пациент определён однозначно
+  B -> D: patient_id, MATCHED
+end
+note over B,W: Вне рабочего времени проверка ожидает.\nПри отказе публикации нет, сценарий завершён.
+@enduml
+
+@startuml publication
+skinparam defaultFontName Arial
+skinparam defaultFontSize 20
+skinparam maxMessageSize 220
+skinparam monochrome true
+hide footbox
+participant "Backend" as B
+database "БД" as D
+collections "PDF" as F
+participant "Веб-портал" as W
+participant "Уведомления" as N
+actor "Пациент\nи приложение" as P
+alt Есть задержка врача
+  W -> B: manual / sync I2: version_id, причина
+  B -> D: PublicationHold, HELD, аудит
+  B --> P: sync I2: статус без PDF
+  W -> B: manual / sync I2: разрешить публикацию
+  B -> D: закрыть задержку, аудит
+else Публикация разрешена правилами клиники
+  B -> B: задержка не требуется
+end
+B -> D: sync I4: PUBLISHED + Job(NOTIFY),\nодна транзакция
+B -> N: async I7: event_id, patient_id,\nversion_id, без PDF
+N --> P: async: уведомление
+P -> B: sync I2: открыть version_id, сессия
+B -> D: sync I4: проверить доступ,\nAuditEvent(STARTED)
+B -> F: sync I5: получить PDF
+F --> B: PDF
+B --> P: sync I2: PDF
+B -> D: sync I4: аудит результата передачи
+@enduml
